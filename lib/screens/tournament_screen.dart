@@ -111,10 +111,13 @@ class _TournamentScreenState extends State<TournamentScreen> {
   }
 
   /// El organizador registra a los jugadores del torneo en su mantenedor.
+  /// En torneos de grupo, cualquier miembro que lo abra también completa
+  /// los jugadores que falten en el mantenedor del grupo.
   void _syncRoster() {
     final tt = t;
-    if (tt == null || !isOrg || players.isEmpty) return;
-    _repo.syncRoster(tt, players);
+    if (tt == null || players.isEmpty) return;
+    if (!isOrg && tt.groupId == null) return;
+    _repo.syncRoster(tt, players, organizer: isOrg);
   }
 
   /// Barajas y votos son privados: se escucha la colección completa solo si

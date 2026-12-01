@@ -1230,10 +1230,11 @@ class Repo {
   /// Registra en el mantenedor a todos los jugadores del torneo (el
   /// organizador lo ejecuta al abrir su torneo). Los jugadores con app usan
   /// su uid como ficha; los manuales antiguos reciben una ficha nueva.
-  Future<void> syncRoster(Tournament t, Map<String, PlayerData> ps) async {
+  Future<void> syncRoster(Tournament t, Map<String, PlayerData> ps,
+      {bool organizer = true}) async {
     final people = peopleOf(t.ownerId);
     for (final p in ps.values) {
-      final key = '${t.code}/${p.id}/${p.nick}/${p.google}';
+      final key = '${t.ownerId}/${t.code}/${p.id}/${p.nick}/${p.google}';
       if (_synced.contains(key)) continue;
       _synced.add(key);
       try {
@@ -1246,7 +1247,21 @@ class Repo {
             'tournaments': FieldValue.arrayUnion([_tRef(t, p.id, p.joinedAt)]),
             'updatedAt': now,
           }, SetOptions(merge: true));
-        } else if (p.rosterId == null) {
+        } else if (p.rosterId != null) {
+          // Ficha manual que no está en este mantenedor (p. ej. el torneo
+          // pasó a un grupo): se crea con el mismo id.
+          final doc = people.doc(p.rosterId);
+          if (!(await doc.get()).exists) {
+            await doc.set({
+              'nick': p.nick,
+              'kind': 'manual',
+              'uid': null,
+              'google': false,
+              'tournaments': [_tRef(t, p.id, p.joinedAt)],
+              'createdAt': now,
+            });
+          }
+        } else if (organizer) {
           final rid = people.doc().id;
           await people.doc(rid).set({
             'nick': p.nick,
