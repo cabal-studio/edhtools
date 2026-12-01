@@ -1230,9 +1230,26 @@ class Repo {
   /// Registra en el mantenedor a todos los jugadores del torneo (el
   /// organizador lo ejecuta al abrir su torneo). Los jugadores con app usan
   /// su uid como ficha; los manuales antiguos reciben una ficha nueva.
+  final Map<String, Future<bool>> _fillCheck = {};
+
   Future<void> syncRoster(Tournament t, Map<String, PlayerData> ps,
       {bool organizer = true}) async {
     final people = peopleOf(t.ownerId);
+    // Torneo de grupo: la primera vez se copian al grupo las fichas
+    // manuales que falten (p. ej. si el torneo se movió al grupo). Después
+    // no se recrean, para respetar las que el grupo elimine.
+    final fill = t.groupId != null &&
+        await (_fillCheck['${t.ownerId}/${t.code}'] ??= () async {
+          try {
+            final d = await ownerDocOf(t.ownerId).get();
+            return !List<String>.from(
+                    d.data()?['filledTournaments'] ?? const [])
+                .contains(t.code);
+          } catch (_) {
+            return false;
+          }
+        }());
+    var filled = 0;
     for (final p in ps.values) {
       final key = '${t.ownerId}/${t.code}/${p.id}/${p.nick}/${p.google}';
       if (_synced.contains(key)) continue;
@@ -1247,7 +1264,7 @@ class Repo {
             'tournaments': FieldValue.arrayUnion([_tRef(t, p.id, p.joinedAt)]),
             'updatedAt': now,
           }, SetOptions(merge: true));
-        } else if (p.rosterId != null) {
+        } else if (p.rosterId != null && fill) {
           // Ficha manual que no está en este mantenedor (p. ej. el torneo
           // pasó a un grupo): se crea con el mismo id.
           final doc = people.doc(p.rosterId);
@@ -1261,7 +1278,8 @@ class Repo {
               'createdAt': now,
             });
           }
-        } else if (organizer) {
+          filled++;
+        } else if (p.rosterId == null && organizer) {
           final rid = people.doc().id;
           await people.doc(rid).set({
             'nick': p.nick,
@@ -1278,6 +1296,13 @@ class Repo {
       } catch (_) {
         _synced.remove(key);
       }
+    }
+    if (fill && filled > 0) {
+      try {
+        await ownerDocOf(t.ownerId).set({
+          'filledTournaments': FieldValue.arrayUnion([t.code])
+        }, SetOptions(merge: true));
+      } catch (_) {}
     }
   }
 
